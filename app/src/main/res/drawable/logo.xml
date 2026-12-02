@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The full app icon (tile + mark), same recipe as the desktop's assets/icon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp"
+    android:height="72dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:pathData="M112,0 H400 A112,112 0 0 1 512,112 V400 A112,112 0 0 1 400,512 H112 A112,112 0 0 1 0,400 V112 A112,112 0 0 1 112,0 Z"
+        android:fillColor="@color/icon_tile" />
+    <group
+        android:scaleX="3.3333"
+        android:scaleY="3.3333"
+        android:translateX="56"
+        android:translateY="56">
+        <path
+            android:pathData="M 99.13 51.68 A 40 40 0 1 1 65.57 20.39"
+            android:strokeColor="@color/icon_ring"
+            android:strokeWidth="12"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M 45 60 A 15 15 0 1 0 75 60 A 15 15 0 1 0 45 60 Z"
+            android:fillColor="@color/icon_core" />
+    </group>
+</vector>

@@ -1,0 +1,235 @@
+package life.cerebro.android
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Point
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.UiSelector
+import androidx.test.uiautomator.Until
+import life.cerebro.android.app.CredentialStore
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * End to end on an emulator against tools/mock-server.py running on the host (10.0.2.2), like the iOS ui-smoke:
+ * manual pairing, confirm, "Confirm on your computer", signed-in web view, Settings by the two-finger hold and by the
+ * JS bridge, JS dialogs, relaunch, Unpair (server-side DELETE), relaunch stays unpaired; then the offline screen.
+ * Screenshots of every step go to the app's external files dir (`screens/`), which CI pulls into an artifact.
+ *
+ * Instrumentation args: `mockServer` (approval 15 s), `deadServer` (a second mock this test stops), `shotPrefix`.
+ */
+@RunWith(AndroidJUnit4::class)
+class PairingFlowTest {
+    @get:Rule val camera: GrantPermissionRule = GrantPermissionRule.grant(android.Manifest.permission.CAMERA)
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val args = InstrumentationRegistry.getArguments()
+    private val device = UiDevice.getInstance(instrumentation)
+    private val context: Context = instrumentation.targetContext
+    private val http = OkHttpClient()
+    private val mock = args.getString("mockServer").orEmpty().trimEnd('/')
+    private val prefix = args.getString("shotPrefix") ?: "cookie"
+    private val shots = File(context.getExternalFilesDir(null), "screens").apply { mkdirs() }
+
+    @Before fun reset() {
+        assumeTrue("pass -e mockServer http://10.0.2.2:<port>", mock.isNotEmpty())
+        // A clean slate in-process: no pairing, no web data, tips unseen.
+        CredentialStore(context).wipe()
+        listOf("push", "ui").forEach { context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
+        instrumentation.runOnMainSync {
+            android.webkit.CookieManager.getInstance().removeAllCookies(null)
+            android.webkit.WebStorage.getInstance().deleteAllData()
+        }
+        device.pressHome()
+    }
+
+    // ---- helpers
+
+    private fun launch(tailscale: String = "off") {
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .putExtra("tailscaleOverride", tailscale)
+        context.startActivity(intent)
+        device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 10_000)
+    }
+
+    private fun waitFor(selector: BySelector, timeout: Long = 15_000): UiObject2 =
+        device.wait(Until.findObject(selector), timeout) ?: run {
+            shot("FAILED-${System.currentTimeMillis()}")
+            throw AssertionError("not found within ${timeout}ms: $selector")
+        }
+
+    private fun shot(name: String) {
+        device.waitForIdle(2_000)
+        SystemClock.sleep(700)   // let transitions settle so the picture shows the end state
+        device.takeScreenshot(File(shots, "$prefix-$name.png"))
+    }
+
+    private fun desktop(method: String, base: String, path: String): Pair<Int, String> {
+        val body = if (method == "POST") ByteArray(0).toRequestBody("application/json".toMediaType()) else null
+        val req = Request.Builder().url(base + path).method(method, body).header("Authorization", "Bearer desktop").build()
+        return http.newCall(req).execute().use { it.code to it.body.string() }
+    }
+
+    private fun newLink(base: String = mock): String {
+        val (code, body) = desktop("POST", base, "/api/remote-access/init")
+        assertEquals(200, code)
+        return Regex("\"qr\":\\s*\"([^\"]+)\"").find(body)!!.groupValues[1]
+    }
+
+    private fun pairManually(link: String, name: String, shots: Boolean) {
+        waitFor(By.res("pair.manual")).click()
+        waitFor(By.res("manual.code")).text = link
+        if (shots) shot("02-manual-entry")
+        waitFor(By.res("manual.continue")).click()
+        waitFor(By.res("confirm.sheet"))
+        waitFor(By.res("confirm.deviceName")).text = name
+        device.pressBack()   // close the keyboard, not the sheet
+        if (device.hasObject(By.res("confirm.sheet")).not()) throw AssertionError("back closed the confirm sheet")
+        if (shots) shot("03-confirm")
+        waitFor(By.res("confirm.pair")).click()
+    }
+
+    private fun webText(text: String, timeout: Long = 45_000) = waitFor(By.textContains(text), timeout)
+
+    /** The real gesture: two fingers held still for a second on the web view. */
+    private fun twoFingerHold() {
+        val web = device.findObject(UiSelector().resourceId("web.shell"))
+        val b = web.visibleBounds
+        val p1 = Point(b.centerX() - 120, b.centerY())
+        val p2 = Point(b.centerX() + 120, b.centerY())
+        web.performTwoPointerGesture(p1, p2, p1, p2, 220)
+    }
+
+    private fun scrollToUnpair() {
+        waitFor(By.text("Paired devices"))
+        androidx.test.uiautomator.UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().resourceId("settings.unpair"))
+        waitFor(By.res("settings.unpair")).click()
+    }
+
+    private fun devicesOnMock(base: String = mock): String = desktop("GET", base, "/api/remote-access/devices").second
+
+    // ---- tests
+
+    @Test fun pairingFlowEndToEnd() {
+        launch(tailscale = "off")
+        waitFor(By.res("tailscale.step.off"))
+        waitFor(By.res("pair.scanner"))
+        shot("01-pair-screen")
+
+        pairManually(newLink(), "CI Pixel", shots = true)
+
+        // --approval 15 on the mock: the computer hasn't clicked Allow yet.
+        waitFor(By.res("approval.screen"), 20_000)
+        waitFor(By.text("Confirm on your computer"))
+        shot("04-awaiting-approval")
+
+        webText("Signed in as")
+        webText("CI Pixel")
+        waitFor(By.res("web.tip"), 5_000)
+        shot("05-web-signed-in")
+        assertTrue(devicesOnMock().contains("\"platform\": \"android\""))
+
+        // Settings by the two-finger press-and-hold.
+        twoFingerHold()
+        waitFor(By.res("settings.screen"), 5_000)
+        waitFor(By.text("This phone"), 10_000)
+        waitFor(By.text("Connected"))
+        shot("06-settings")
+        waitFor(By.res("settings.done")).click()
+        device.wait(Until.gone(By.res("settings.screen")), 5_000)
+
+        // JS dialogs.
+        waitFor(By.text("alert()")).click()
+        waitFor(By.text("alert works"))
+        shot("07-js-alert")
+        waitFor(By.text("OK")).click()
+
+        // Relaunch: a fresh activity and model reconnect with the saved credential, no pairing.
+        launch(tailscale = "on")
+        webText("Signed in as")
+        shot("08-relaunch-signed-in")
+
+        // Settings through the JS bridge, then Unpair (server-side DELETE).
+        waitFor(By.text("Open native settings (bridge)")).click()
+        waitFor(By.res("settings.screen"), 5_000)
+        scrollToUnpair()
+        waitFor(By.text("Unpair this phone?"))
+        shot("09-unpair-confirm")
+        waitFor(By.res("settings.unpair.confirm")).click()
+        waitFor(By.res("pair.manual"), 15_000)
+        assertTrue("revoked on the mock", !devicesOnMock().contains("CI Pixel"))
+        shot("10-unpaired")
+
+        // Relaunch stays unpaired.
+        launch(tailscale = "on")
+        waitFor(By.res("tailscale.step.on"))
+        shot("11-relaunch-unpaired-tailscale-on")
+    }
+
+    @Test fun badCodesAndRevokedDevice() {
+        assumeTrue(prefix == "cookie")
+        launch()
+        // A code from a newer Cerebro.
+        waitFor(By.res("pair.manual")).click()
+        waitFor(By.res("manual.code")).text = "cerebro://pair?v=3&u=http%3A%2F%2F100.64.0.1&t=x"
+        waitFor(By.res("manual.continue")).click()
+        waitFor(By.textContains("from a newer Cerebro"))
+        shot("20-newer-code")
+        waitFor(By.text("Cancel")).click()
+        device.wait(Until.gone(By.res("manual.code")), 5_000)
+
+        // Revoked on the computer while away -> relaunch lands on the pair screen with a notice.
+        pairManually(newLink(), "Revoked Pixel", shots = false)
+        webText("Signed in as")
+        val id = Regex("\"device_id\": \"(dev_[^\"]+)\", \"device_name\": \"Revoked Pixel\"").find(devicesOnMock())!!.groupValues[1]
+        assertEquals(204, desktop("DELETE", mock, "/api/remote-access/devices/$id").first)
+        launch()
+        waitFor(By.res("pair.notice"), 20_000)
+        waitFor(By.textContains("was unpaired from"))
+        shot("21-revoked-notice")
+    }
+
+    @Test fun computerGoesAway() {
+        val dead = args.getString("deadServer").orEmpty().trimEnd('/')
+        assumeTrue("pass -e deadServer", dead.isNotEmpty() && prefix == "cookie")
+        launch()
+        pairManually(newLink(dead), "Offline Pixel", shots = false)
+        webText("Signed in as")
+        assertEquals(204, desktop("POST", dead, "/__mock/stop").first)
+        SystemClock.sleep(1_000)
+
+        launch()
+        waitFor(By.res("unreachable.screen"), 30_000)
+        waitFor(By.text("Is Tailscale on?"))
+        shot("30-unreachable")
+
+        // Unpair while the computer is away: erased here, with the "still listed there" notice.
+        waitFor(By.res("unreachable.settings")).click()
+        waitFor(By.res("settings.screen"))
+        scrollToUnpair()
+        waitFor(By.res("settings.unpair.confirm")).click()
+        val notice = waitFor(By.res("pair.notice"), 30_000)
+        assertNotNull(notice)
+        waitFor(By.textContains("is still listed there"))
+        shot("31-unpaired-offline")
+    }
+}

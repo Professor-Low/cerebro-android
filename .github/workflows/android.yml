@@ -1,0 +1,107 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push cancels the run it supersedes.
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COMPILE_PLATFORM: "platforms;android-37.1"
+
+jobs:
+  unit:
+    name: Unit tests + lint + mock-server integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ${{ env.COMPILE_PLATFORM }}
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests, lint, debug build
+        run: ./gradlew --console=plain testDebugUnitTest lintDebug assembleDebug
+
+      # The real CerebroClient walks the whole contract against tools/mock-server.py, in both session modes.
+      - name: Mock-server integration (cookie, then localStorage + manual approval)
+        run: |
+          python3 tools/mock-server.py --port 59101 --server-url http://127.0.0.1:59101 > mock-cookie.log 2>&1 &
+          python3 tools/mock-server.py --port 59102 --server-url http://127.0.0.1:59102 \
+            --session-mode localstorage --approval manual > mock-localstorage.log 2>&1 &
+          sleep 2
+          for port in 59101 59102; do
+            ./gradlew --console=plain testDebugUnitTest --tests '*MockServerIntegrationTest*' -PmockServer=http://127.0.0.1:$port
+            grep -q 'tests="1" skipped="0" failures="0" errors="0"' \
+              app/build/test-results/testDebugUnitTest/TEST-life.cerebro.android.core.MockServerIntegrationTest.xml
+          done
+          grep -h -E 'paired|approved|push token|revoked' mock-*.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-reports
+          path: |
+            app/build/reports/
+            mock-*.log
+
+  emulator:
+    name: Emulator end to end (mock server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ${{ env.COMPILE_PLATFORM }}
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build app + test APKs
+        run: ./gradlew --console=plain assembleDebug assembleDebugAndroidTest
+
+      # 10.0.2.2 is the host as seen from the emulator. 59100: cookie mode, Allow after 15 s.
+      # 59101: a mock the test stops (offline screen). 59102: localStorage mode, Allow after 15 s.
+      - name: Start mock servers
+        run: |
+          mkdir -p out
+          python3 tools/mock-server.py --port 59100 --server-url http://10.0.2.2:59100 --approval 15 > out/mock-cookie.log 2>&1 &
+          python3 tools/mock-server.py --port 59101 --server-url http://10.0.2.2:59101 > out/mock-dead.log 2>&1 &
+          python3 tools/mock-server.py --port 59102 --server-url http://10.0.2.2:59102 --approval 15 \
+            --session-mode localstorage > out/mock-localstorage.log 2>&1 &
+          sleep 2
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
+          script: bash tools/ci-emulator.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-screenshots
+          path: out/
