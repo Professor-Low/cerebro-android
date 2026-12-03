@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Usage: ci-emulator.sh [phone|tablet]
 # Runs PairingFlowTest on the booted emulator against the host's mock servers, and collects screenshots + logs in out/.
 set -uo pipefail
 PKG=life.cerebro.android
@@ -23,9 +24,13 @@ run() {   # run <mockServer> <deadServer|none> <shotPrefix> [extra am args...]  
   adb pull /sdcard/Android/data/$PKG/files/screens/. out/screens/ || true
 }
 
-run http://10.0.2.2:59100 http://10.0.2.2:59101 cookie
-adb shell pm clear $PKG
-run http://10.0.2.2:59102 none localstorage -e class $PKG.PairingFlowTest#pairingFlowEndToEnd
+if [ "${1:-phone}" = tablet ]; then
+  run http://10.0.2.2:59100 none tablet -e class $PKG.PairingFlowTest#pairingFlowEndToEnd
+else
+  run http://10.0.2.2:59100 http://10.0.2.2:59101 cookie
+  adb shell pm clear $PKG
+  run http://10.0.2.2:59102 none localstorage -e class $PKG.PairingFlowTest#pairingFlowEndToEnd
+fi
 
 adb logcat -d > out/logcat.txt
 ls -la out/screens

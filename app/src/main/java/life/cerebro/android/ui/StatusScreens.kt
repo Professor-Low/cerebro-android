@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -163,8 +162,7 @@ fun LockScreen(model: AppModel, serverName: String, error: String?) {
         bottom = {
             PrimaryButton(if (auth.hasBiometrics) "Unlock" else "Unlock with screen lock", tag = "lock.unlock") { unlock() }
             TextButton(onClick = { confirmForget = true }, modifier = Modifier.padding(top = Tokens.s3)) {
-                Icon(Icons.Outlined.Lock, null, tint = Tokens.danger, modifier = Modifier.size(16.dp))
-                Text("  Forget this server", style = Type.footnote, color = Tokens.danger)
+                Text("Forget this server", style = Type.footnote, color = Tokens.danger)
             }
         },
     )

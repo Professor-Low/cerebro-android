@@ -56,9 +56,17 @@ jobs:
             mock-*.log
 
   emulator:
-    name: Emulator end to end (mock server)
+    name: Emulator end to end (${{ matrix.device }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: phone          # every test, both session modes
+            profile: pixel_7
+          - device: tablet         # the wide layouts: the main flow, cookie mode
+            profile: pixel_tablet
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -107,13 +115,13 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          profile: pixel_7
+          profile: ${{ matrix.profile }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
-          script: bash tools/ci-emulator.sh
+          script: bash tools/ci-emulator.sh ${{ matrix.device }}
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-screenshots
+          name: emulator-screenshots-${{ matrix.device }}
           path: out/
