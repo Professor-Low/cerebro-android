@@ -259,15 +259,30 @@ class PairingFlowTest {
      * Waits for the signed-in page. After pairing the app asks for POST_NOTIFICATIONS (unless already granted, as
      * with `adb install -g`): that prompt is photographed and allowed on the way.
      */
-    private fun waitSignedIn(timeout: Long = 60_000) {
-        val allowSel = By.res("com.android.permissioncontroller:id/permission_allow_button")
+    private val allowSel = By.res("com.android.permissioncontroller:id/permission_allow_button")
+
+    private fun acceptNotificationPrompt() {
+        find(allowSel, 0)?.let {
+            shot("05a-notification-permission")
+            it.click()
+            device.wait(Until.gone(allowSel), 5_000)
+        }
+    }
+
+    /** [selector] on our screen, accepting the notification prompt if it comes up first. */
+    private fun waitPastPrompt(selector: BySelector, timeout: Long): UiObject2 {
         val deadline = SystemClock.uptimeMillis() + timeout
         while (SystemClock.uptimeMillis() < deadline) {
-            find(allowSel, 0)?.let {
-                shot("05a-notification-permission")
-                it.click()
-                device.wait(Until.gone(allowSel), 5_000)
-            }
+            acceptNotificationPrompt()
+            find(selector, 500)?.let { return it }
+        }
+        return waitFor(selector, 1_000)
+    }
+
+    private fun waitSignedIn(timeout: Long = 60_000) {
+        val deadline = SystemClock.uptimeMillis() + timeout
+        while (SystemClock.uptimeMillis() < deadline) {
+            acceptNotificationPrompt()
             if (pageText().contains("Signed in as")) return
             SystemClock.sleep(500)
         }
@@ -287,7 +302,7 @@ class PairingFlowTest {
         pairManually(newLink(), "CI Pixel", shots = true)
 
         // --approval 15 on the mock: the computer hasn't clicked Allow yet.
-        waitFor(By.res("approval.screen"), 20_000)
+        waitPastPrompt(By.res("approval.screen"), 20_000)
         waitFor(By.text("Confirm on your computer"))
         shot("04-awaiting-approval")
 
@@ -411,7 +426,11 @@ class PairingFlowTest {
             // Cancel it once to see the lock screen, then unlock from its button.
             launch()
             assertTrue("PIN prompt on relaunch", waitForPinField())
-            device.pressBack()   // cancel: the lock screen stays, with its Unlock button
+            // Cancel: the first back may only close the PIN keyboard. The lock screen stays, with its Unlock button.
+            for (i in 1..3) {
+                device.pressBack()
+                if (find(By.res("lock.screen"), 2_000) != null) break
+            }
             waitFor(By.res("lock.screen"))
             shot("40-lock-screen")
             waitFor(By.res("lock.unlock")).click()
