@@ -193,7 +193,7 @@ class DemoPairCheckTest {
 
         waitFor(By.res("web.shell"), 60_000)
         waitSignedIn()
-        log("page text head: " + jsString("document.body.innerText.slice(0, 400)").replace('\n', ' | '))
+        log("page text head: " + jsString("document.body.innerText.slice(0, 400)").replace("\n", " | "))
         shot("04-web-signed-in")
 
         // Settings by the two-finger press-and-hold.
