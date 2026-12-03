@@ -15,8 +15,11 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
+import kotlinx.coroutines.runBlocking
 import life.cerebro.android.app.CredentialStore
+import life.cerebro.android.core.CerebroClient
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -52,6 +55,16 @@ class DemoPairCheckTest {
             android.webkit.WebStorage.getInstance().deleteAllData()
         }
         device.pressHome()
+    }
+
+    /** A failed run must not leave a device paired on the public demo: revoke with the stored credential if one is left. */
+    @After fun revokeLeftover() {
+        val record = CredentialStore(context).loadRecord() ?: return
+        runCatching {
+            val credential = CredentialStore(context).loadCredential()
+            runBlocking { CerebroClient(record.serverUrl).revoke(record.deviceId, credential) }
+        }.onSuccess { log("cleanup: revoked leftover device") }.onFailure { log("cleanup: revoke failed: ${it.javaClass.simpleName}") }
+        CredentialStore(context).wipe()
     }
 
     private fun log(msg: String) = android.util.Log.i("DemoPairCheck", msg)
@@ -137,13 +150,15 @@ class DemoPairCheckTest {
 
     private val allowSel = By.res("com.android.permissioncontroller:id/permission_allow_button")
 
-    /** Signed in = the page at the server origin, not /session, a stored token, no password field, real content. */
+    /** Signed in = the page at the server origin, not /session, a stored token, no VISIBLE password field (the signed-in
+     *  app keeps a hidden one in the DOM), real content. */
     private fun waitSignedIn(timeout: Long = 90_000) {
         val probe = """
             (function(){
               var t = '';
               try { t = localStorage.getItem('cerebro_token') || ''; } catch (e) {}
-              return JSON.stringify({href: location.href, token: t.length > 0, pw: !!document.querySelector('input[type=password]'),
+              return JSON.stringify({href: location.href, token: t.length > 0, pw: Array.prototype.some.call(document.querySelectorAll('input[type=password]'),
+                                         function(e){ return e.getClientRects().length > 0; }),
                                      text: document.body ? document.body.innerText.length : 0});
             })()
         """.trimIndent()
