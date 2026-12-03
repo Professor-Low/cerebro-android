@@ -6,6 +6,7 @@ import android.webkit.WebStorage
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -151,6 +152,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             waitForApproval(record, credential)
         } catch (e: CerebroApiException.Unauthorized) {
             revoked()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _phase.value = Phase.Unreachable(record.serverName, Messages.connect(e, hostOf(record)))
         }
@@ -197,8 +200,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     approvalJob = null
                     forget(Messages.notAllowed)
                     return@launch
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (!isActive) return@launch
+                    // Network errors keep waiting.
                 }
             }
         }
@@ -290,10 +295,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         _record.value = newRecord
         credential = response.credential
         pairingNotice.value = null
+        // The rest outlives the confirm sheet (clearing pendingLink removes it and cancels its scope).
+        viewModelScope.launch {
+            connectNow()
+            // connect set the upload target; a grant makes the next activate() upload the token.
+            if (push.needsPermissionPrompt) askNotifications.value = true
+        }
         pendingLink.value = null
-        connectNow()
-        // connect set the upload target; a grant makes the next activate() upload the token.
-        if (push.needsPermissionPrompt) askNotifications.value = true
     }
 
     // ---- Settings
@@ -319,6 +327,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             "Couldn't update the saved pairing."
         }
+    }
+
+    /** [unpair] in the model's scope, for screens that leave composition when it finishes. */
+    fun unpairInBackground() {
+        viewModelScope.launch { unpair() }
     }
 
     /** Revokes this device on the server (best effort) and erases it locally. Returns whether the server confirmed. */

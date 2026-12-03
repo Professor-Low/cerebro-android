@@ -27,7 +27,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,7 +37,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import kotlinx.coroutines.launch
 import life.cerebro.android.R
 import life.cerebro.android.app.AppModel
 import life.cerebro.android.app.DeviceAuth
@@ -115,7 +113,6 @@ fun AwaitingApprovalScreen(model: AppModel, serverName: String) {
 
 @Composable
 fun UnreachableScreen(model: AppModel, serverName: String, detail: String) {
-    val scope = rememberCoroutineScope()
     var retrying by remember { mutableStateOf(false) }
     StatusLayout(
         modifier = Modifier.testTag("unreachable.screen"),
@@ -136,12 +133,10 @@ fun UnreachableScreen(model: AppModel, serverName: String, detail: String) {
             }
         },
         bottom = {
+            // connect() runs in the model's scope: this screen is replaced by "Connecting…" as soon as it starts.
             PrimaryButton("Retry", busy = retrying, tag = "unreachable.retry") {
                 retrying = true
-                scope.launch {
-                    model.connectNow()
-                    retrying = false
-                }
+                model.connect()
             }
         },
     )
@@ -151,7 +146,6 @@ fun UnreachableScreen(model: AppModel, serverName: String, detail: String) {
 fun LockScreen(model: AppModel, serverName: String, error: String?) {
     val activity = LocalActivity.current as FragmentActivity
     var confirmForget by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val auth = remember { model.deviceAuth }
     fun unlock() = model.unlock { title -> DeviceAuth.authenticate(activity, title) }
 
@@ -182,7 +176,7 @@ fun LockScreen(model: AppModel, serverName: String, error: String?) {
             title = { Text("Forget $serverName?", style = Type.title) },
             text = { Text("This erases the pairing on this ${Messages.device}. Remove it from Cerebro → Settings → Remote Access on your computer too.", style = Type.footnote) },
             confirmButton = {
-                TextButton(onClick = { confirmForget = false; scope.launch { model.unpair() } }) {
+                TextButton(onClick = { confirmForget = false; model.unpairInBackground() }) {
                     Text("Forget and pair again", color = Tokens.danger)
                 }
             },

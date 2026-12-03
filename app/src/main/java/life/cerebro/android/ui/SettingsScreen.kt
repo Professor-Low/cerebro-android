@@ -251,7 +251,7 @@ fun SettingsScreen(model: AppModel) {
                 TextButton(onClick = {
                     confirmUnpair = false
                     unpairing = true
-                    scope.launch { model.unpair() }
+                    model.unpairInBackground()
                 }, modifier = Modifier.testTag("settings.unpair.confirm")) { Text("Unpair", color = Tokens.danger, style = Type.body.copy(fontWeight = FontWeight.SemiBold)) }
             },
             dismissButton = { TextButton(onClick = { confirmUnpair = false }) { Text("Cancel", color = Tokens.textSecondary) } },
@@ -268,7 +268,13 @@ private fun DeviceRow(device: PairedDevice, isThisDevice: Boolean) {
     val subtitle = buildList {
         add(when (device.platform.lowercase()) { "ios" -> "iOS"; "android" -> "Android"; else -> device.platform.replaceFirstChar { it.uppercase() } })
         device.appVersion?.let { add(it) }
-        device.lastSeen?.let { add("seen " + DateUtils.getRelativeTimeSpanString(it.toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)) }
+        device.lastSeen?.let {
+            // Clamp: the computer's clock may run a little ahead of this one ("seen in 0 minutes").
+            val now = System.currentTimeMillis()
+            val at = minOf(it.toEpochMilli(), now)
+            add(if (now - at < DateUtils.MINUTE_IN_MILLIS) "seen just now"
+            else "seen " + DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS))
+        }
     }.joinToString(" · ")
     Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.s4, vertical = Tokens.s3).testTag("settings.device"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.s3)) {

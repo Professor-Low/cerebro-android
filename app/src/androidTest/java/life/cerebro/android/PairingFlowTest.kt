@@ -137,7 +137,9 @@ class PairingFlowTest {
 
     private fun scrollToUnpair() {
         waitFor(By.text("Paired devices"))
-        scrollTo("settings.unpair").click()
+        val label = By.textStartsWith("Unpair This")
+        if (!device.hasObject(label)) androidx.test.uiautomator.UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView("Unpair This")
+        waitFor(label, 5_000).click()
     }
 
     private fun devicesOnMock(base: String = mock): String = desktop("GET", base, "/api/remote-access/devices").second
@@ -189,7 +191,7 @@ class PairingFlowTest {
         scrollToUnpair()
         waitFor(By.text("Unpair this phone?"))
         shot("09-unpair-confirm")
-        waitFor(By.res("settings.unpair.confirm")).click()
+        waitFor(By.text("Unpair")).click()   // the dialog is its own window: no resource ids there
         waitFor(By.res("pair.scanner"), 15_000)
         assertTrue("revoked on the mock", !devicesOnMock().contains("CI Pixel"))
         shot("10-unpaired")
@@ -242,7 +244,7 @@ class PairingFlowTest {
         waitFor(By.res("unreachable.settings")).click()
         waitFor(By.res("settings.screen"))
         scrollToUnpair()
-        waitFor(By.res("settings.unpair.confirm")).click()
+        waitFor(By.text("Unpair")).click()   // the dialog is its own window: no resource ids there
         val notice = waitFor(By.res("pair.notice"), 30_000)
         assertNotNull(notice)
         waitFor(By.textContains("is still listed there"))

@@ -188,6 +188,8 @@ class WebShellController(
                     is SessionBootstrap.Outcome.Failed ->
                         model.webShellUnreachable("$hostName couldn't start a web session (HTTP ${outcome.status}).")
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 model.webShellUnreachable(Messages.connect(e, hostName))
             } finally {
@@ -504,6 +506,8 @@ class WebShellController(
                     }
                 }
                 finishDownload(file, mime)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 dialog().setTitle("Download failed").setMessage(e.message ?: "Couldn't download the file.").setPositiveButton("OK", null).show()
             }

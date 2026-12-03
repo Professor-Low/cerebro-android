@@ -110,7 +110,8 @@ fun ManualPairSheet(onDismiss: () -> Unit, onLink: (PairingLink) -> Unit) {
             SheetBar("Enter manually", "Continue", confirmEnabled = code.isNotBlank(), busy = false,
                 onCancel = { close(onDismiss) }, onConfirm = ::submit, confirmTag = "manual.continue")
             Column(Modifier.verticalScroll(rememberScrollState()).padding(Tokens.s4), verticalArrangement = Arrangement.spacedBy(Tokens.s6)) {
-                Section("Server address", footer = "Shown under the QR code on your computer. Not needed if you paste the full pairing link below.") {
+                Section("Server address", footer = "Shown under the QR code on your computer. Not needed if you paste the full pairing link below.",
+                    card = false) {
                     OutlinedTextField(
                         value = server, onValueChange = { server = it; error = null },
                         placeholder = { Text("100.64.0.1:59000 or host.tailnet.ts.net", style = Type.body) },
@@ -119,7 +120,8 @@ fun ManualPairSheet(onDismiss: () -> Unit, onLink: (PairingLink) -> Unit) {
                         modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("manual.server"),
                     )
                 }
-                Section("Pairing code", footer = "Use Copy under the QR code on your computer, then paste it here. Codes expire after 10 minutes.") {
+                Section("Pairing code", card = false,
+                    footer = "Use Copy under the QR code on your computer, then paste it here. Codes expire after 10 minutes.") {
                     OutlinedTextField(
                         value = code, onValueChange = { code = it; error = null },
                         placeholder = { Text("cerebro://pair?… or the code", style = Type.mono) },
@@ -129,10 +131,9 @@ fun ManualPairSheet(onDismiss: () -> Unit, onLink: (PairingLink) -> Unit) {
                         keyboardActions = KeyboardActions(onDone = { if (code.isNotBlank()) submit() }),
                         modifier = Modifier.fillMaxWidth().testTag("manual.code"),
                     )
-                    RowDivider()
-                    ActionRow("Paste", tag = "manual.paste") {
+                    SecondaryButton("Paste", Modifier.padding(top = Tokens.s3), tag = "manual.paste") {
                         val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
-                        clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.let { code = it }
+                        clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.let { code = it; error = null }
                     }
                 }
                 error?.let { WarningLine(it, tag = "manual.error") }
@@ -206,7 +207,7 @@ fun PairConfirmSheet(model: AppModel, link: PairingLink) {
                     RowDivider()
                     LabeledRow("Address") { ValueText(link.serverUrl, mono = true) }
                 }
-                Section("This ${Messages.device}",
+                Section("This ${Messages.device}", card = false,
                     footer = "How this ${Messages.device} appears in Cerebro → Settings → Remote Access, where you can revoke it any time.") {
                     OutlinedTextField(
                         value = deviceName, onValueChange = { deviceName = it.take(80) }, singleLine = true,

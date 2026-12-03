@@ -190,18 +190,16 @@ fun TailscaleButtons(prominent: Boolean = true, modifier: Modifier = Modifier) {
 
 /** A grouped list section for Settings and the sheets: caption header, rows in one card, optional footer. */
 @Composable
-fun Section(header: String?, modifier: Modifier = Modifier, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Section(header: String?, modifier: Modifier = Modifier, footer: String? = null, card: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth()) {
         if (header != null) {
             Text(header, style = Type.caption.copy(fontWeight = FontWeight.Medium), color = Tokens.textSecondary,
                 modifier = Modifier.padding(start = Tokens.s4, bottom = Tokens.s2))
         }
+        // Text fields bring their own outline, so their sections skip the card (no double border).
         Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(Tokens.shape)
-                .background(Tokens.surface)
-                .border(1.dp, Tokens.border, Tokens.shape),
+            if (card) Modifier.fillMaxWidth().clip(Tokens.shape).background(Tokens.surface).border(1.dp, Tokens.border, Tokens.shape)
+            else Modifier.fillMaxWidth(),
         ) { content() }
         if (footer != null) {
             Text(footer, style = Type.caption, color = Tokens.textSecondary,
