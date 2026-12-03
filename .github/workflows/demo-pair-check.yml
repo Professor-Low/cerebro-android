@@ -1,0 +1,59 @@
+name: Demo pair check
+
+# Manual only: pairs the real app with the public App Review demo server, then unpairs.
+on:
+  workflow_dispatch:
+
+env:
+  COMPILE_PLATFORM: "platforms;android-37.1"
+
+jobs:
+  demo:
+    name: Emulator pair + unpair against demo.cerebro.life
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ${{ env.COMPILE_PLATFORM }}
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build app + test APKs
+        run: ./gradlew --console=plain assembleDebug assembleDebugAndroidTest
+
+      - name: Reviewer code to a file
+        env:
+          DEMO_PAIR_CODE: ${{ secrets.DEMO_PAIR_CODE }}
+        run: |
+          test -n "$DEMO_PAIR_CODE" || { echo "DEMO_PAIR_CODE secret missing"; exit 1; }
+          umask 077
+          printf '%s' "$DEMO_PAIR_CODE" > "$RUNNER_TEMP/demo_code"
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          DEMO_SERVER: demo.cerebro.life
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: DEMO_CODE_FILE="$RUNNER_TEMP/demo_code" bash tools/demo-pair-check.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-pair-screens
+          path: out/
