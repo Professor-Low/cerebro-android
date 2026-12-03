@@ -125,11 +125,7 @@ class PairingFlowTest {
     }
 
     /** Compose only reports on-screen nodes: scroll the screen's scroller until [res] shows. */
-    private fun scrollTo(res: String): UiObject2 {
-        device.findObject(By.res(res))?.let { return it }
-        androidx.test.uiautomator.UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().resourceId(res))
-        return waitFor(By.res(res), 5_000)
-    }
+    private fun scrollTo(res: String): UiObject2 = swipeUntil(By.res(res))
 
     private fun pairManually(link: String, name: String, shots: Boolean) {
         waitFor(By.res("pair.scanner"))
@@ -154,12 +150,25 @@ class PairingFlowTest {
         web.performTwoPointerGesture(p1, p2, p1, p2, 220)
     }
 
+    /** Plain swipes up the middle of the screen until [selector] shows (UiScrollable picks the wrong scroller here). */
+    private fun swipeUntil(selector: BySelector): UiObject2 {
+        repeat(8) {
+            device.findObject(selector)?.let { return it }
+            device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 3, 25)
+            device.waitForIdle(1_000)
+        }
+        return waitFor(selector, 3_000)
+    }
+
     private fun scrollToUnpair() {
         waitFor(By.text("Paired devices"))
-        val label = By.textStartsWith("Unpair This")
-        if (!device.hasObject(label)) androidx.test.uiautomator.UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView("Unpair This")
-        waitFor(label, 5_000).click()
+        swipeUntil(By.textStartsWith("Unpair This")).click()
     }
+
+    /** The system's PIN entry (BiometricPrompt with only a screen lock enrolled). Its window is secure, not hidden. */
+    private fun waitForPinField(timeout: Long = 10_000): Boolean =
+        device.wait(Until.hasObject(By.clazz("android.widget.EditText").pkg("com.android.systemui")), timeout) ||
+            device.wait(Until.hasObject(By.clazz("android.widget.EditText")), 2_000)
 
     private fun devicesOnMock(base: String = mock): String = desktop("GET", base, "/api/remote-access/devices").second
 
@@ -297,12 +306,12 @@ class PairingFlowTest {
             // Relaunch: the system PIN prompt comes up by itself (it's FLAG_SECURE, so screenshots of it are black).
             // Cancel it once to see the lock screen, then unlock from its button.
             launch()
-            SystemClock.sleep(2_500)
-            device.pressBack()
+            assertTrue("PIN prompt on relaunch", waitForPinField())
+            device.pressBack()   // cancel: the lock screen stays, with its Unlock button
             waitFor(By.res("lock.screen"))
             shot("40-lock-screen")
             waitFor(By.res("lock.unlock")).click()
-            SystemClock.sleep(2_000)
+            assertTrue("PIN prompt from Unlock", waitForPinField())
             pin()
             webText("Signed in as")
             shot("41-unlocked")
@@ -313,7 +322,7 @@ class PairingFlowTest {
             assertTrue(toggle.isChecked)
             shot("42-settings-lock-on")
             toggle.click()
-            SystemClock.sleep(2_000)
+            assertTrue("PIN prompt from the toggle", waitForPinField())
             pin()
             device.wait(Until.findObject(By.res("settings.lockToggle").checked(false)), 10_000)
                 ?: throw AssertionError("toggle stayed on")
