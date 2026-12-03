@@ -1,8 +1,12 @@
 name: Demo pair check
 
 # Manual only: pairs the real app with the public App Review demo server, then unpairs.
+# The push trigger is limited to this throwaway branch: GitHub can't dispatch a workflow that isn't on the default
+# branch until it has run once.
 on:
   workflow_dispatch:
+  push:
+    branches: [cerebro/demo-pair-check]
 
 env:
   COMPILE_PLATFORM: "platforms;android-37.1"
