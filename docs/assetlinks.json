@@ -1,0 +1,13 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "life.cerebro.android",
+      "sha256_cert_fingerprints": [
+        "PLAY_APP_SIGNING_KEY_SHA256_FROM_PLAY_CONSOLE",
+        "9D:2E:55:77:E5:19:00:94:02:B5:98:DC:FF:E1:E5:73:AB:BB:B3:38:B1:6C:1C:FE:36:07:51:74:85:2D:BC:B3"
+      ]
+    }
+  }
+]

@@ -1,0 +1,68 @@
+name: Release AAB
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bundle:
+    name: Signed release bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-37.1"
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Optional: with the Firebase config the bundle has push; without it push is off (README, "What you supply").
+      - name: Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "push: on (google-services.json from secrets)"
+          else
+            echo "push: off (no GOOGLE_SERVICES_JSON secret)"
+          fi
+
+      # The upload key (Play App Signing holds the real app key). Never in git: GitHub secrets only.
+      - name: Upload key
+        env:
+          UPLOAD_KEYSTORE_B64: ${{ secrets.UPLOAD_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$UPLOAD_KEYSTORE_B64" ]; then echo "::error::UPLOAD_KEYSTORE_B64 secret is missing"; exit 1; fi
+          printf '%s' "$UPLOAD_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "CEREBRO_UPLOAD_STORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+
+      - name: Build bundle
+        env:
+          CEREBRO_UPLOAD_STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
+          CEREBRO_UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
+          CEREBRO_UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+        run: ./gradlew --console=plain bundleRelease
+
+      - name: Verify signature
+        run: |
+          AAB=app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify -certs "$AAB" | tail -3
+          jarsigner -verify "$AAB" | grep -q "jar verified"
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          mkdir -p out && cp "$AAB" "out/cerebro-companion-$VERSION.aab"
+          sha256sum out/*.aab
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cerebro-companion-aab
+          path: out/*.aab

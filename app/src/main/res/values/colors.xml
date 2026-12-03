@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Cerebro frontend dark tokens (bg-primary, bg-card, accent), shared with the iOS app. -->
+    <color name="background">#FF050508</color>
+    <color name="surface">#FF0C0C14</color>
+    <color name="accent">#FF8B5CF6</color>
+    <color name="icon_tile">#FF0B0B12</color>
+    <color name="icon_core">#FF6366F1</color>
+    <color name="icon_ring">#FFF5F5F7</color>
+</resources>

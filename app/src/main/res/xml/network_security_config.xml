@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cerebro runs on the user's own computer and is reached over their Tailscale network, usually as
+  http://100.x.y.z:59000. Tailscale already encrypts that hop end to end (WireGuard), and a tailnet IP has no
+  public certificate, so plain HTTP has to be allowed. Network security config can't express an IP range
+  (100.64.0.0/10), so the base config allows it; the pairing rules (PairingLink v2) only accept tailnet servers.
+  No user-installed CAs.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
