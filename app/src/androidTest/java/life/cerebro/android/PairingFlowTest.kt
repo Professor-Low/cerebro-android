@@ -91,8 +91,26 @@ class PairingFlowTest {
         device.wait(Until.hasObject(By.pkg(context.packageName).depth(0)), 10_000)
     }
 
+    /**
+     * UiAutomation caches accessibility nodes and Compose's updates don't always invalidate them: a dump once showed
+     * Settings unscrolled and "Loading…" while the screenshot taken just before showed it scrolled and loaded.
+     */
+    private fun fresh() {
+        if (android.os.Build.VERSION.SDK_INT >= 34) runCatching { instrumentation.uiAutomation.clearCache() }
+    }
+
+    private fun find(selector: BySelector, timeout: Long): UiObject2? {
+        val deadline = SystemClock.uptimeMillis() + timeout
+        do {
+            fresh()
+            device.findObject(selector)?.let { return it }
+            SystemClock.sleep(250)
+        } while (SystemClock.uptimeMillis() < deadline)
+        return null
+    }
+
     private fun waitFor(selector: BySelector, timeout: Long = 15_000): UiObject2 =
-        device.wait(Until.findObject(selector), timeout) ?: run {
+        find(selector, timeout) ?: run {
             val tag = "FAILED-${System.currentTimeMillis()}"
             shot(tag)
             runCatching { device.dumpWindowHierarchy(File(shots, "$prefix-$tag.xml")) }
@@ -153,7 +171,10 @@ class PairingFlowTest {
                 if (v is WebView && v.isAttachedToWindow) { found = v; return }
                 if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
             }
-            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).forEach { walk(it.window.decorView) }
+            // PAUSED too: a permission dialog on top pauses the activity while its page stays on screen.
+            listOf(Stage.RESUMED, Stage.PAUSED, Stage.STARTED).forEach { stage ->
+                ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(stage).forEach { walk(it.window.decorView) }
+            }
         }
         return found
     }
@@ -217,7 +238,7 @@ class PairingFlowTest {
     /** Plain swipes up the middle of the screen until [selector] shows (UiScrollable picks the wrong scroller here). */
     private fun swipeUntil(selector: BySelector): UiObject2 {
         repeat(8) {
-            device.findObject(selector)?.let { return it }
+            find(selector, 500)?.let { return it }
             device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 3, 25)
             device.waitForIdle(1_000)
         }
@@ -231,8 +252,27 @@ class PairingFlowTest {
 
     /** The system's PIN entry (BiometricPrompt with only a screen lock enrolled). Its window is secure, not hidden. */
     private fun waitForPinField(timeout: Long = 10_000): Boolean =
-        device.wait(Until.hasObject(By.clazz("android.widget.EditText").pkg("com.android.systemui")), timeout) ||
-            device.wait(Until.hasObject(By.clazz("android.widget.EditText")), 2_000)
+        find(By.clazz("android.widget.EditText").pkg("com.android.systemui"), timeout) != null ||
+            find(By.clazz("android.widget.EditText"), 2_000) != null
+
+    /**
+     * Waits for the signed-in page. After pairing the app asks for POST_NOTIFICATIONS (unless already granted, as
+     * with `adb install -g`): that prompt is photographed and allowed on the way.
+     */
+    private fun waitSignedIn(timeout: Long = 60_000) {
+        val allowSel = By.res("com.android.permissioncontroller:id/permission_allow_button")
+        val deadline = SystemClock.uptimeMillis() + timeout
+        while (SystemClock.uptimeMillis() < deadline) {
+            find(allowSel, 0)?.let {
+                shot("05a-notification-permission")
+                it.click()
+                device.wait(Until.gone(allowSel), 5_000)
+            }
+            if (pageText().contains("Signed in as")) return
+            SystemClock.sleep(500)
+        }
+        webText("Signed in as", 1_000)   // fails with a screenshot and the page text
+    }
 
     private fun devicesOnMock(base: String = mock): String = desktop("GET", base, "/api/remote-access/devices").second
 
@@ -251,7 +291,7 @@ class PairingFlowTest {
         waitFor(By.text("Confirm on your computer"))
         shot("04-awaiting-approval")
 
-        webText("Signed in as")
+        waitSignedIn()
         webText("CI Pixel")
         waitFor(By.res("web.tip"), 5_000)
         shot("05-web-signed-in")
@@ -287,7 +327,7 @@ class PairingFlowTest {
 
         // Relaunch: a fresh activity and model reconnect with the saved credential, no pairing.
         launch(tailscale = "on")
-        webText("Signed in as")
+        waitSignedIn()
         shot("08-relaunch-signed-in")
 
         // Settings through the JS bridge, then Unpair (server-side DELETE).
@@ -322,7 +362,7 @@ class PairingFlowTest {
 
         // Revoked on the computer while away -> relaunch lands on the pair screen with a notice.
         pairManually(newLink(), "Revoked Pixel", shots = false)
-        webText("Signed in as")
+        waitSignedIn()
         val id = Regex("\"device_id\": \"(dev_[^\"]+)\", \"device_name\": \"Revoked Pixel\"").find(devicesOnMock())!!.groupValues[1]
         assertEquals(204, desktop("DELETE", mock, "/api/remote-access/devices/$id").first)
         launch()
@@ -336,7 +376,7 @@ class PairingFlowTest {
         assumeTrue("pass -e deadServer", dead.isNotEmpty() && prefix == "cookie")
         launch()
         pairManually(newLink(dead), "Offline Pixel", shots = false)
-        webText("Signed in as")
+        waitSignedIn()
         assertEquals(204, desktop("POST", dead, "/__mock/stop").first)
         SystemClock.sleep(1_000)
 
@@ -364,7 +404,7 @@ class PairingFlowTest {
         try {
             launch()
             pairManually(newLink(), "Locked Pixel", shots = false)
-            webText("Signed in as")
+            waitSignedIn()
             assertTrue("sealed with the auth-bound key", CredentialStore(context).hasProtectedCredential)
 
             // Relaunch: the system PIN prompt comes up by itself (it's FLAG_SECURE, so screenshots of it are black).
@@ -377,7 +417,7 @@ class PairingFlowTest {
             waitFor(By.res("lock.unlock")).click()
             assertTrue("PIN prompt from Unlock", waitForPinField())
             pin()
-            webText("Signed in as")
+            waitSignedIn()
             shot("41-unlocked")
 
             twoFingerHold()
@@ -388,7 +428,7 @@ class PairingFlowTest {
             toggle.click()
             assertTrue("PIN prompt from the toggle", waitForPinField())
             pin()
-            device.wait(Until.findObject(By.res("settings.lockToggle").checked(false)), 10_000)
+            find(By.res("settings.lockToggle").checked(false), 10_000)
                 ?: throw AssertionError("toggle stayed on")
             assertTrue("re-sealed without the auth-bound key", !CredentialStore(context).hasProtectedCredential)
             shot("43-settings-lock-off")
