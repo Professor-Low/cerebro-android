@@ -328,7 +328,7 @@ class PairingFlowTest {
         // Settings by the two-finger press-and-hold.
         twoFingerHold()
         waitFor(By.res("settings.screen"), 5_000)
-        waitFor(By.text("This phone"), 10_000)
+        waitFor(By.text("This ${life.cerebro.android.core.Messages.device}"), 10_000)
         waitFor(By.text("Connected"))
         shot("06-settings")
         waitFor(By.res("settings.done")).click()
@@ -349,7 +349,7 @@ class PairingFlowTest {
         tapWeb("Open native settings (bridge)")
         waitFor(By.res("settings.screen"), 5_000)
         scrollToUnpair()
-        waitFor(By.text("Unpair this phone?"))
+        waitFor(By.text("Unpair this ${life.cerebro.android.core.Messages.device}?"))
         shot("09-unpair-confirm")
         waitFor(By.text("Unpair")).click()   // the dialog is its own window: no resource ids there
         waitFor(By.res("pair.scanner"), 15_000)
