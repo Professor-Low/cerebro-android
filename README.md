@@ -130,7 +130,8 @@ On an ARM64 Linux host, pass a native aapt2: `-Pandroid.aapt2FromMavenOverride=/
   DELETE), relaunch stays unpaired, a v3 code, a device revoked from the computer, the offline screen, and unpair while
   offline, the screen-lock gate (PIN set on the emulator: relaunch → prompt → cancel → Unlock → PIN; Settings toggle
   off), and, when the build has the Firebase config, that the FCM token reaches the mock. Then the happy path again in
-  localStorage mode. Screenshots of every step are in the `emulator-screenshots` artifact.
+  localStorage mode. A second leg runs the main flow on a Pixel Tablet emulator (the wide layouts). Screenshots of
+  every step are in the `emulator-screenshots-phone` and `emulator-screenshots-tablet` artifacts.
 
 **Release** (`.github/workflows/release.yml`, on main): builds `bundleRelease`, signs it with the upload key from
 GitHub secrets, verifies the signature and uploads `cerebro-companion-<version>.aab`. Locally, put a

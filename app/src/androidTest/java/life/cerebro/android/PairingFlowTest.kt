@@ -328,8 +328,8 @@ class PairingFlowTest {
         // Settings by the two-finger press-and-hold.
         twoFingerHold()
         waitFor(By.res("settings.screen"), 5_000)
-        waitFor(By.text("This ${life.cerebro.android.core.Messages.device}"), 10_000)
         waitFor(By.text("Connected"))
+        swipeUntil(By.text("This ${life.cerebro.android.core.Messages.device}"))
         shot("06-settings")
         waitFor(By.res("settings.done")).click()
         device.wait(Until.gone(By.res("settings.screen")), 5_000)
