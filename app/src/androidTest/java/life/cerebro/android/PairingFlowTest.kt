@@ -95,8 +95,16 @@ class PairingFlowTest {
         return Regex("\"qr\":\\s*\"([^\"]+)\"").find(body)!!.groupValues[1]
     }
 
+    /** Compose only reports on-screen nodes: scroll the screen's scroller until [res] shows. */
+    private fun scrollTo(res: String): UiObject2 {
+        device.findObject(By.res(res))?.let { return it }
+        androidx.test.uiautomator.UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().resourceId(res))
+        return waitFor(By.res(res), 5_000)
+    }
+
     private fun pairManually(link: String, name: String, shots: Boolean) {
-        waitFor(By.res("pair.manual")).click()
+        waitFor(By.res("pair.scanner"))
+        scrollTo("pair.manual").click()
         waitFor(By.res("manual.code")).text = link
         if (shots) shot("02-manual-entry")
         waitFor(By.res("manual.continue")).click()
@@ -121,8 +129,7 @@ class PairingFlowTest {
 
     private fun scrollToUnpair() {
         waitFor(By.text("Paired devices"))
-        androidx.test.uiautomator.UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().resourceId("settings.unpair"))
-        waitFor(By.res("settings.unpair")).click()
+        scrollTo("settings.unpair").click()
     }
 
     private fun devicesOnMock(base: String = mock): String = desktop("GET", base, "/api/remote-access/devices").second
@@ -175,7 +182,7 @@ class PairingFlowTest {
         waitFor(By.text("Unpair this phone?"))
         shot("09-unpair-confirm")
         waitFor(By.res("settings.unpair.confirm")).click()
-        waitFor(By.res("pair.manual"), 15_000)
+        waitFor(By.res("pair.scanner"), 15_000)
         assertTrue("revoked on the mock", !devicesOnMock().contains("CI Pixel"))
         shot("10-unpaired")
 
@@ -189,7 +196,8 @@ class PairingFlowTest {
         assumeTrue(prefix == "cookie")
         launch()
         // A code from a newer Cerebro.
-        waitFor(By.res("pair.manual")).click()
+        waitFor(By.res("pair.scanner"))
+        scrollTo("pair.manual").click()
         waitFor(By.res("manual.code")).text = "cerebro://pair?v=3&u=http%3A%2F%2F100.64.0.1&t=x"
         waitFor(By.res("manual.continue")).click()
         waitFor(By.textContains("from a newer Cerebro"))
@@ -209,7 +217,7 @@ class PairingFlowTest {
     }
 
     @Test fun computerGoesAway() {
-        val dead = args.getString("deadServer").orEmpty().trimEnd('/')
+        val dead = args.getString("deadServer").orEmpty().trimEnd('/').takeIf { it.startsWith("http") }.orEmpty()
         assumeTrue("pass -e deadServer", dead.isNotEmpty() && prefix == "cookie")
         launch()
         pairManually(newLink(dead), "Offline Pixel", shots = false)
@@ -231,5 +239,42 @@ class PairingFlowTest {
         assertNotNull(notice)
         waitFor(By.textContains("is still listed there"))
         shot("31-unpaired-offline")
+    }
+
+    /** The screen-lock gate: a PIN on the device makes the pairing auth-bound; relaunch asks for it; Settings turns it off. */
+    @Test fun screenLockGate() {
+        assumeTrue(prefix == "cookie")
+        fun pin() { device.executeShellCommand("input text 1234"); SystemClock.sleep(300); device.pressEnter() }
+        device.executeShellCommand("locksettings set-pin 1234")
+        try {
+            launch()
+            pairManually(newLink(), "Locked Pixel", shots = false)
+            webText("Signed in as")
+            assertTrue("sealed with the auth-bound key", CredentialStore(context).hasProtectedCredential)
+
+            launch()
+            waitFor(By.res("lock.screen"))
+            // The system prompt (PIN entry) comes up by itself over the lock screen.
+            device.wait(Until.hasObject(By.pkg("com.android.systemui")), 10_000)
+            shot("40-lock-prompt")
+            pin()
+            webText("Signed in as")
+            shot("41-unlocked")
+
+            twoFingerHold()
+            waitFor(By.res("settings.screen"), 5_000)
+            val toggle = scrollTo("settings.lockToggle")
+            assertTrue(toggle.isChecked)
+            shot("42-settings-lock-on")
+            toggle.click()
+            device.wait(Until.hasObject(By.pkg("com.android.systemui")), 10_000)
+            pin()
+            device.wait(Until.findObject(By.res("settings.lockToggle").checked(false)), 10_000)
+                ?: throw AssertionError("toggle stayed on")
+            assertTrue("re-sealed without the auth-bound key", !CredentialStore(context).hasProtectedCredential)
+            shot("43-settings-lock-off")
+        } finally {
+            device.executeShellCommand("locksettings clear --old 1234")
+        }
     }
 }

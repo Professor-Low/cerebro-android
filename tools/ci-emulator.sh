@@ -9,7 +9,7 @@ adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 adb logcat -c
 
 status=0
-run() {   # run <mockServer> <deadServer> <shotPrefix> [extra am args...]
+run() {   # run <mockServer> <deadServer|none> <shotPrefix> [extra am args...]  (adb shell drops empty args)
   local mock=$1 dead=$2 prefix=$3; shift 3
   adb shell am instrument -w -r -e mockServer "$mock" -e deadServer "$dead" -e shotPrefix "$prefix" "$@" \
     $PKG.test/androidx.test.runner.AndroidJUnitRunner | tee "out/instrument-$prefix.txt"
@@ -19,7 +19,7 @@ run() {   # run <mockServer> <deadServer> <shotPrefix> [extra am args...]
 
 run http://10.0.2.2:59100 http://10.0.2.2:59101 cookie
 adb shell pm clear $PKG
-run http://10.0.2.2:59102 "" localstorage -e class $PKG.PairingFlowTest#pairingFlowEndToEnd
+run http://10.0.2.2:59102 none localstorage -e class $PKG.PairingFlowTest#pairingFlowEndToEnd
 
 adb logcat -d > out/logcat.txt
 ls -la out/screens
