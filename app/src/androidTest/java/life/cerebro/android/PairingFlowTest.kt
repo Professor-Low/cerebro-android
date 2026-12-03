@@ -6,6 +6,8 @@ import android.graphics.Point
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.rule.GrantPermissionRule
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -63,7 +65,23 @@ class PairingFlowTest {
 
     // ---- helpers
 
+    /** A real relaunch: finish every activity of ours (new model, new WebView, one window), then start fresh. */
+    private fun finishActivities() {
+        val stages = listOf(Stage.PRE_ON_CREATE, Stage.CREATED, Stage.STARTED, Stage.RESUMED, Stage.PAUSED, Stage.STOPPED, Stage.RESTARTED)
+        fun alive(): List<android.app.Activity> {
+            var list = emptyList<android.app.Activity>()
+            instrumentation.runOnMainSync {
+                list = stages.flatMap { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it) }
+            }
+            return list
+        }
+        instrumentation.runOnMainSync { alive().forEach { it.finish() } }
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (alive().isNotEmpty() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(100)
+    }
+
     private fun launch(tailscale: String = "off") {
+        finishActivities()
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             .putExtra("tailscaleOverride", tailscale)
@@ -73,7 +91,9 @@ class PairingFlowTest {
 
     private fun waitFor(selector: BySelector, timeout: Long = 15_000): UiObject2 =
         device.wait(Until.findObject(selector), timeout) ?: run {
-            shot("FAILED-${System.currentTimeMillis()}")
+            val tag = "FAILED-${System.currentTimeMillis()}"
+            shot(tag)
+            runCatching { device.dumpWindowHierarchy(File(shots, "$prefix-$tag.xml")) }
             throw AssertionError("not found within ${timeout}ms: $selector")
         }
 
@@ -262,11 +282,15 @@ class PairingFlowTest {
             webText("Signed in as")
             assertTrue("sealed with the auth-bound key", CredentialStore(context).hasProtectedCredential)
 
+            // Relaunch: the system PIN prompt comes up by itself (it's FLAG_SECURE, so screenshots of it are black).
+            // Cancel it once to see the lock screen, then unlock from its button.
             launch()
+            SystemClock.sleep(2_500)
+            device.pressBack()
             waitFor(By.res("lock.screen"))
-            // The system prompt (PIN entry) comes up by itself over the lock screen.
-            device.wait(Until.hasObject(By.pkg("com.android.systemui")), 10_000)
-            shot("40-lock-prompt")
+            shot("40-lock-screen")
+            waitFor(By.res("lock.unlock")).click()
+            SystemClock.sleep(2_000)
             pin()
             webText("Signed in as")
             shot("41-unlocked")
@@ -277,7 +301,7 @@ class PairingFlowTest {
             assertTrue(toggle.isChecked)
             shot("42-settings-lock-on")
             toggle.click()
-            device.wait(Until.hasObject(By.pkg("com.android.systemui")), 10_000)
+            SystemClock.sleep(2_000)
             pin()
             device.wait(Until.findObject(By.res("settings.lockToggle").checked(false)), 10_000)
                 ?: throw AssertionError("toggle stayed on")
