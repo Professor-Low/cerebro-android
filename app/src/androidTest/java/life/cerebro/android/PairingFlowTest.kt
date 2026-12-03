@@ -68,14 +68,13 @@ class PairingFlowTest {
     /** A real relaunch: finish every activity of ours (new model, new WebView, one window), then start fresh. */
     private fun finishActivities() {
         val stages = listOf(Stage.PRE_ON_CREATE, Stage.CREATED, Stage.STARTED, Stage.RESUMED, Stage.PAUSED, Stage.STOPPED, Stage.RESTARTED)
+        fun aliveOnMain() = stages.flatMap { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it) }
         fun alive(): List<android.app.Activity> {
             var list = emptyList<android.app.Activity>()
-            instrumentation.runOnMainSync {
-                list = stages.flatMap { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it) }
-            }
+            instrumentation.runOnMainSync { list = aliveOnMain() }
             return list
         }
-        instrumentation.runOnMainSync { alive().forEach { it.finish() } }
+        instrumentation.runOnMainSync { aliveOnMain().forEach { it.finish() } }
         val deadline = SystemClock.uptimeMillis() + 10_000
         while (alive().isNotEmpty() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(100)
     }
@@ -184,6 +183,19 @@ class PairingFlowTest {
         waitFor(By.res("web.tip"), 5_000)
         shot("05-web-signed-in")
         assertTrue(devicesOnMock().contains("\"platform\": \"android\""))
+
+        // With a Firebase config in the build, the FCM token reaches the computer: {"fcm_token", "platform": "android"}.
+        if (BuildConfig.PUSH_CONFIGURED) {
+            val token = Regex("\"device_name\": \"CI Pixel\"[^}]*\"fcm_token\": \"([A-Za-z0-9_:.\\-]{32,})\"")
+            val deadline = SystemClock.uptimeMillis() + 90_000
+            var stored: String? = null
+            while (stored == null && SystemClock.uptimeMillis() < deadline) {
+                stored = token.find(desktop("GET", mock, "/__mock/devices").second)?.groupValues?.get(1)
+                if (stored == null) SystemClock.sleep(2_000)
+            }
+            assertNotNull("FCM token never reached the mock", stored)
+            android.util.Log.i("PairingFlowTest", "fcm token stored on the mock: ${stored!!.take(12)}… (${stored.length} chars)")
+        }
 
         // Settings by the two-finger press-and-hold.
         twoFingerHold()

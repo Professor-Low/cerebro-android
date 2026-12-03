@@ -192,6 +192,11 @@ def make_handler(state):
                 return self.send_json(200, {"devices": devs})
             if p == "/api/remote-access/session":
                 return self.session(parse_qs(url.query).get("return", ["/"])[0])
+            if p == "/__mock/devices" and self.is_desktop():
+                # Test hook: what the "computer" stored, push tokens included (never part of the contract listing).
+                with state.lock:
+                    devs = [{k: d.get(k) for k in PUBLIC_DEVICE_KEYS + ("fcm_token", "apns_token")} for d in state.devices.values()]
+                return self.send_json(200, {"devices": devs})
             if p == "/download.txt":
                 body = b"Downloaded from the Cerebro mock server.\n"
                 self.send_response(200)
