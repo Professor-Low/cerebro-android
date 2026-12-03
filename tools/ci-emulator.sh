@@ -4,6 +4,12 @@ set -uo pipefail
 PKG=life.cerebro.android
 mkdir -p out/screens
 adb wait-for-device
+# The first tests used to hit ENETUNREACH: wait until the host (10.0.2.2) answers from inside the emulator.
+for i in $(seq 1 45); do
+  adb shell 'echo > /dev/tcp/10.0.2.2/59100' 2>/dev/null && break
+  adb shell ping -c 1 -W 2 10.0.2.2 >/dev/null 2>&1 && break
+  sleep 2
+done
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb logcat -c

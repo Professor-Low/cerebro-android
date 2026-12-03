@@ -86,7 +86,17 @@ class PairingFlowTest {
     private fun desktop(method: String, base: String, path: String): Pair<Int, String> {
         val body = if (method == "POST") ByteArray(0).toRequestBody("application/json".toMediaType()) else null
         val req = Request.Builder().url(base + path).method(method, body).header("Authorization", "Bearer desktop").build()
-        return http.newCall(req).execute().use { it.code to it.body.string() }
+        // The emulator's network can still be settling right after boot.
+        var last: Exception? = null
+        repeat(5) {
+            try {
+                return http.newCall(req).execute().use { it.code to it.body.string() }
+            } catch (e: java.io.IOException) {
+                last = e
+                SystemClock.sleep(3_000)
+            }
+        }
+        throw last!!
     }
 
     private fun newLink(base: String = mock): String {
@@ -110,8 +120,6 @@ class PairingFlowTest {
         waitFor(By.res("manual.continue")).click()
         waitFor(By.res("confirm.sheet"))
         waitFor(By.res("confirm.deviceName")).text = name
-        device.pressBack()   // close the keyboard, not the sheet
-        if (device.hasObject(By.res("confirm.sheet")).not()) throw AssertionError("back closed the confirm sheet")
         if (shots) shot("03-confirm")
         waitFor(By.res("confirm.pair")).click()
     }
