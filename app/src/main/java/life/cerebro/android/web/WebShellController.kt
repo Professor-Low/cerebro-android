@@ -141,29 +141,6 @@ class WebShellController(
 
     // ---- window.CerebroNative
 
-    private val bridgeScript = """
-        (function(){
-          if (window.CerebroNative) return;
-          var ch = window.cerebroNativeChannel;
-          var post = function(m){ try { if (ch) ch.postMessage(JSON.stringify(m)); } catch (e) {} };
-          window.CerebroNative = Object.freeze({
-            platform: 'android',
-            version: '${AppInfo.VERSION}',
-            openSettings: function(){ post({ action: 'openSettings' }); }
-          });
-          var scrolled = function(n){
-            for (; n && n.nodeType === 1 && n !== document.documentElement; n = n.parentNode) {
-              if (n.scrollTop > 0) {
-                var o = getComputedStyle(n).overflowY;
-                if (o === 'auto' || o === 'scroll' || o === 'overlay') return true;
-              }
-            }
-            return false;
-          };
-          document.addEventListener('touchstart', function(e){ post({ action: 'atTop', value: !scrolled(e.target) }); },
-            { passive: true, capture: true });
-        })();
-    """.trimIndent()
 
     private fun installBridge() {
         val rules = setOf(origin)
@@ -176,7 +153,7 @@ class WebShellController(
             }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(webView, bridgeScript, rules)
+            WebViewCompat.addDocumentStartJavaScript(webView, BRIDGE_SCRIPT, rules)
         }
     }
 
@@ -331,7 +308,7 @@ class WebShellController(
             innerAtTop = true
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && url != null &&
                 SessionBootstrap.sameOrigin(url, serverUrl)) {
-                view.evaluateJavascript(bridgeScript, null)
+                view.evaluateJavascript(BRIDGE_SCRIPT, null)
             }
         }
 
@@ -589,6 +566,33 @@ class WebShellController(
             }
             Toast.makeText(activity, if (ok) "Saved to Downloads" else "Couldn't save to Downloads", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    companion object {
+        /** Installed at document start, origin-scoped to the paired server. */
+        val BRIDGE_SCRIPT = """
+            (function(){
+              if (window.CerebroNative) return;
+              var ch = window.cerebroNativeChannel;
+              var post = function(m){ try { if (ch) ch.postMessage(JSON.stringify(m)); } catch (e) {} };
+              window.CerebroNative = Object.freeze({
+                platform: 'android',
+                version: '${AppInfo.VERSION}',
+                openSettings: function(){ post({ action: 'openSettings' }); }
+              });
+              var scrolled = function(n){
+                for (; n && n.nodeType === 1 && n !== document.documentElement; n = n.parentNode) {
+                  if (n.scrollTop > 0) {
+                    var o = getComputedStyle(n).overflowY;
+                    if (o === 'auto' || o === 'scroll' || o === 'overlay') return true;
+                  }
+                }
+                return false;
+              };
+              document.addEventListener('touchstart', function(e){ post({ action: 'atTop', value: !scrolled(e.target) }); },
+                { passive: true, capture: true });
+            })();
+        """.trimIndent()
     }
 }
 
