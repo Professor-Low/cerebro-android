@@ -109,6 +109,8 @@ fun ManualPairSheet(onDismiss: () -> Unit, onLink: (PairingLink) -> Unit) {
         Column(Modifier.semantics { testTagsAsResourceId = true }.navigationBarsPadding().imePadding().padding(top = Tokens.s2)) {
             SheetBar("Enter manually", "Continue", confirmEnabled = code.isNotBlank(), busy = false,
                 onCancel = { close(onDismiss) }, onConfirm = ::submit, confirmTag = "manual.continue")
+            // Under the bar, not under the form: with the keyboard up, the bottom of the form is hidden.
+            error?.let { WarningLine(it, Modifier.padding(horizontal = Tokens.s4, vertical = Tokens.s2), tag = "manual.error") }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(Tokens.s4), verticalArrangement = Arrangement.spacedBy(Tokens.s6)) {
                 Section("Server address", footer = "Shown under the QR code on your computer. Not needed if you paste the full pairing link below.",
                     card = false) {
@@ -136,7 +138,6 @@ fun ManualPairSheet(onDismiss: () -> Unit, onLink: (PairingLink) -> Unit) {
                         clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.let { code = it; error = null }
                     }
                 }
-                error?.let { WarningLine(it, tag = "manual.error") }
             }
         }
     }
@@ -192,6 +193,7 @@ fun PairConfirmSheet(model: AppModel, link: PairingLink) {
         Column(Modifier.semantics { testTagsAsResourceId = true }.navigationBarsPadding().imePadding().padding(top = Tokens.s2).testTag("confirm.sheet")) {
             SheetBar("Pair this ${Messages.device}?", "Pair", confirmEnabled = true, busy = working, onCancel = ::cancel, onConfirm = ::pair,
                 confirmTag = "confirm.pair")
+            error?.let { WarningLine(it, Modifier.padding(horizontal = Tokens.s4, vertical = Tokens.s2), tag = "confirm.error") }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(Tokens.s4), verticalArrangement = Arrangement.spacedBy(Tokens.s6)) {
                 // Pairing a home server travels over the tailnet: say so before Pair, not after a 15 s timeout.
                 // A public https server (a hosted demo) doesn't need Tailscale, so the note would only mislead.
@@ -217,7 +219,6 @@ fun PairConfirmSheet(model: AppModel, link: PairingLink) {
                         modifier = Modifier.fillMaxWidth().testTag("confirm.deviceName"),
                     )
                 }
-                error?.let { WarningLine(it, tag = "confirm.error") }
             }
         }
     }

@@ -28,7 +28,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import android.webkit.WebView
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * End to end on an emulator against tools/mock-server.py running on the host (10.0.2.2), like the iOS ui-smoke:
@@ -139,7 +142,68 @@ class PairingFlowTest {
         waitFor(By.res("confirm.pair")).click()
     }
 
-    private fun webText(text: String, timeout: Long = 45_000) = waitFor(By.textContains(text), timeout)
+    // WebView's accessibility tree is partial and lags (nodes on screen go missing), so page checks and taps go
+    // through the real WebView: JS reads the DOM, and taps are real touches at the element's screen position.
+
+    private fun findWebView(): WebView? {
+        var found: WebView? = null
+        instrumentation.runOnMainSync {
+            fun walk(v: android.view.View) {
+                if (found != null) return
+                if (v is WebView && v.isAttachedToWindow) { found = v; return }
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).forEach { walk(it.window.decorView) }
+        }
+        return found
+    }
+
+    /** Evaluates [script] in the page; the JSON-encoded result, or null when there's no page. */
+    private fun js(script: String): String? {
+        val web = findWebView() ?: return null
+        val latch = CountDownLatch(1)
+        var out: String? = null
+        instrumentation.runOnMainSync { web.evaluateJavascript(script) { out = it; latch.countDown() } }
+        latch.await(5, TimeUnit.SECONDS)
+        return out
+    }
+
+    private fun pageText(): String = js("document.body ? document.body.innerText : ''")?.let {
+        runCatching { org.json.JSONArray("[$it]").getString(0) }.getOrNull()
+    }.orEmpty()
+
+    private fun webText(text: String, timeout: Long = 45_000) {
+        val deadline = SystemClock.uptimeMillis() + timeout
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (pageText().contains(text)) return
+            SystemClock.sleep(500)
+        }
+        val tag = "FAILED-${System.currentTimeMillis()}"
+        shot(tag)
+        throw AssertionError("page never showed \"$text\" within ${timeout}ms; page text: ${pageText().take(300)}")
+    }
+
+    /** A real tap on the page's button or link whose text is [label]. */
+    private fun tapWeb(label: String) {
+        val quoted = org.json.JSONObject.quote(label)
+        val rect = js("""
+            (function(t){
+              var el = Array.prototype.find.call(document.querySelectorAll('button,a'), function(e){ return e.textContent.trim() === t; });
+              if (!el) return null;
+              el.scrollIntoView({block: 'center'});
+              var r = el.getBoundingClientRect();
+              return JSON.stringify({x: r.left + r.width / 2, y: r.top + r.height / 2, d: window.devicePixelRatio});
+            })($quoted)
+        """.trimIndent())
+        val json = rect?.takeIf { it != "null" }?.let { org.json.JSONObject(org.json.JSONArray("[$it]").getString(0)) }
+            ?: throw AssertionError("no button or link \"$label\" on the page")
+        val web = findWebView()!!
+        val loc = IntArray(2)
+        instrumentation.runOnMainSync { web.getLocationOnScreen(loc) }
+        val x = loc[0] + (json.getDouble("x") * json.getDouble("d")).toInt()
+        val y = loc[1] + (json.getDouble("y") * json.getDouble("d")).toInt()
+        device.click(x, y)
+    }
 
     /** The real gesture: two fingers held still for a second on the web view. */
     private fun twoFingerHold() {
@@ -216,7 +280,7 @@ class PairingFlowTest {
         device.wait(Until.gone(By.res("settings.screen")), 5_000)
 
         // JS dialogs.
-        waitFor(By.text("alert()")).click()
+        tapWeb("alert()")
         waitFor(By.text("alert works"))
         shot("07-js-alert")
         waitFor(By.text("OK")).click()
@@ -227,7 +291,7 @@ class PairingFlowTest {
         shot("08-relaunch-signed-in")
 
         // Settings through the JS bridge, then Unpair (server-side DELETE).
-        waitFor(By.text("Open native settings (bridge)")).click()
+        tapWeb("Open native settings (bridge)")
         waitFor(By.res("settings.screen"), 5_000)
         scrollToUnpair()
         waitFor(By.text("Unpair this phone?"))

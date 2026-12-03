@@ -128,8 +128,9 @@ On an ARM64 Linux host, pass a native aapt2: `-Pandroid.aapt2FromMavenOverride=/
   runner: manual pairing, confirm, "Confirm on your computer" (auto-Allow after 15 s), signed-in web view, Settings by
   the two-finger hold and by the JS bridge, a JS alert, relaunch with the saved credential, Unpair (server-side
   DELETE), relaunch stays unpaired, a v3 code, a device revoked from the computer, the offline screen, and unpair while
-  offline. Then the happy path again in localStorage mode. Screenshots of every step are in the
-  `emulator-screenshots` artifact.
+  offline, the screen-lock gate (PIN set on the emulator: relaunch → prompt → cancel → Unlock → PIN; Settings toggle
+  off), and, when the build has the Firebase config, that the FCM token reaches the mock. Then the happy path again in
+  localStorage mode. Screenshots of every step are in the `emulator-screenshots` artifact.
 
 **Release** (`.github/workflows/release.yml`, on main): builds `bundleRelease`, signs it with the upload key from
 GitHub secrets, verifies the signature and uploads `cerebro-companion-<version>.aab`. Locally, put a
@@ -153,7 +154,7 @@ host is `--server-url http://10.0.2.2:59100`. Paste the link into "Enter server 
 
 | Item | Where |
 |---|---|
-| **Firebase config** for push | Create a Firebase project, add an Android app `life.cerebro.android`, download `google-services.json`. Local builds: drop it at `app/google-services.json` (git-ignored). CI: `gh secret set GOOGLE_SERVICES_JSON -R Professor-Low/cerebro-android < google-services.json`. The Google Services plugin is applied only when the file exists; without it push is off and Settings says "Not available". |
+| **Firebase config** for push | In place (Firebase project `cerebro-companion`). Local builds: `app/google-services.json` (git-ignored). CI: the `GOOGLE_SERVICES_JSON` secret, written into the emulator and release jobs. To rotate: `gh secret set GOOGLE_SERVICES_JSON -R Professor-Low/cerebro-android < google-services.json`. The Google Services plugin is applied only when the file exists; a build without it has push off and Settings says "Not available". |
 | **Play App Signing key SHA-256** | Play Console → App integrity, after the first upload. Put it in `docs/assetlinks.json` and publish that at `https://www.cerebro.life/.well-known/assetlinks.json`. The upload key's fingerprint is already in the file. |
 | Upload key | Generated; kept outside the repo. CI reads `UPLOAD_KEYSTORE_B64`, `UPLOAD_STORE_PASSWORD`, `UPLOAD_KEY_ALIAS`, `UPLOAD_KEY_PASSWORD`. Losing it means a Play upload-key reset, not a lost app. |
 
@@ -172,8 +173,7 @@ host is `--server-url http://10.0.2.2:59100`. Paste the link into "Enter server 
 | Item | State |
 |---|---|
 | Push **delivery** | The app registers and uploads the FCM token (with a Firebase config). Nothing sends pushes yet: the desktop only stores tokens. |
-| Firebase config | Not in this repo or CI yet (see "What you supply"); builds have push off until it's added. |
 | End-to-end encrypted push (`push_public_key`) | Not sent, same as iOS (later phase). |
 | App Links verification | Needs the Play app-signing SHA-256 in `assetlinks.json` and the file published on cerebro.life. |
 | R8 shrinking | Off for 1.0 so the bundle is the same code CI runs on the emulator. |
-| Device-only behaviour | Verified on the emulator: pairing in both session modes, the approval wait, Settings, unpair, offline. Not verified on hardware yet: camera QR scanning of a real code, BiometricPrompt with a real fingerprint, FCM, App Link verification, a real tailnet. |
+| Device-only behaviour | Verified on the emulator: pairing in both session modes, the approval wait, Settings, unpair, offline, the screen-lock gate with a PIN, and FCM token registration (a real Firebase token reaches the mock as `{"fcm_token", "platform": "android"}`). Not verified on hardware yet: camera QR scanning of a real code, BiometricPrompt with a real fingerprint, receiving a push (nothing sends one yet), App Link verification, a real tailnet. |

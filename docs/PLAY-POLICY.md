@@ -32,11 +32,13 @@ the pairing link." If a public demo server exists later, give its address and a 
 |---|---|---|
 | `CAMERA` | When the pair screen first shows the scanner; again only if a page asks for a photo or video | "Used to scan the pairing QR code shown by Cerebro on your computer, and to take photos or video you choose to send to your own Cerebro. Images are processed on the device or sent only to your own computer." |
 | `RECORD_AUDIO` | Only when your Cerebro page asks for the microphone (voice input) | "Used only when you start voice input in Cerebro. Audio goes directly to your own computer over your private network." |
-| `POST_NOTIFICATIONS` | Once, right after pairing (only in builds with push configured) | "Lets your Cerebro notify you when something needs your attention." |
+| `POST_NOTIFICATIONS` | Once, right after pairing | "Lets your Cerebro notify you when something needs your attention." |
 | `USE_BIOMETRIC` | Never prompted as a permission; the prompt appears at launch when the lock is on | "Lets you lock Cerebro Companion behind your fingerprint, face or screen lock." |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Install time | Connects to your own computer; detects whether Tailscale is on. |
 
-`MODIFY_AUDIO_SETTINGS` comes with WebRTC audio (routing to the speaker). No location, contacts, storage, phone or SMS
+`MODIFY_AUDIO_SETTINGS` comes with WebRTC audio (routing to the speaker). Merged in by libraries:
+`USE_FINGERPRINT` (androidx.biometric, for Android 9), `WAKE_LOCK` and `com.google.android.c2dm.permission.RECEIVE`
+(Firebase Messaging). No location, contacts, storage, phone or SMS
 permissions. Saving to Downloads uses MediaStore (no storage permission). The app queries one package
 (`com.tailscale.ipn`) to offer "Open Tailscale".
 
@@ -46,21 +48,26 @@ can't get a public certificate. Pairing links (v2) only accept tailnet addresses
 
 ## Data Safety form
 
-**Does your app collect or share any of the required user data types?** No.
+The developer runs no servers and receives nothing: the app talks only to the user's own computer, chosen by the
+user, which Google counts as not collected ("sent directly to a server the user controls and chooses"). Nothing from
+pairing, the credential or the web content is collected.
 
-Rationale: the developer runs no servers and receives nothing. The app talks only to the user's own computer, chosen
-by the user. That matches Google's definition of data not collected ("data processed only on the device, or sent
-directly to a server the user controls and chooses").
+The one exception is push. The 1.0 bundle includes the Firebase config, so Firebase Cloud Messaging creates a Firebase
+installation ID and a registration token on the device, and Google processes them to deliver notifications. Answer:
 
-- Data encrypted in transit: Yes (WireGuard via Tailscale; HTTPS for `*.ts.net`).
-- Users can request deletion: Yes. Unpair in Settings erases everything on the phone and revokes it on the computer.
-- No analytics, no ads, no crash reporting SDKs, no advertising ID.
+| Question | Answer |
+|---|---|
+| Does your app collect or share any of the required user data types? | **Yes** |
+| Data type | **Device or other IDs** (only) |
+| Collected / shared | Collected, **not shared** |
+| Processed ephemerally | No |
+| Required or optional | Required (the token is how the user's computer reaches the phone) |
+| Purpose | **App functionality** (push notifications) |
+| Encrypted in transit | Yes (WireGuard via Tailscale; HTTPS for `*.ts.net` and Google) |
+| Users can request deletion | Yes. Unpair in Settings erases everything on the phone and revokes it on the computer |
 
-> **Caveat when push is on.** Once a `google-services.json` is wired in, Firebase Cloud Messaging creates a Firebase
-> installation ID and a registration token on the device, and Google processes them to deliver notifications.
-> Google's own guidance is to declare that under **Device or other IDs → Collected → App functionality → not shared,
-> not optional**. If you want the "No data collected" answer to stay strictly true, ship 1.0 without the Firebase
-> config (push stays off and Settings says so), and revisit when the desktop gets a push sender.
+No analytics, no ads, no crash reporting SDKs, no advertising ID (the merged manifest has no `AD_ID` permission).
+If you'd rather answer "No data collected", build without `app/google-services.json` (push off, Settings says so).
 
 ## Content rating, target audience, ads
 
